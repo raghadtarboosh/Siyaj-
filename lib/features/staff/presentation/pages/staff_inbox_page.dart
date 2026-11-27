@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_radii.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../data/staff_auth_service.dart';
+import '../widgets/staff_auth_gate.dart';
 
-class StaffInboxPage extends StatelessWidget {
+class StaffInboxPage extends StatefulWidget {
   const StaffInboxPage({super.key});
 
   static final List<_Report> _reports = [
@@ -41,6 +46,75 @@ class StaffInboxPage extends StatelessWidget {
   ];
 
   @override
+  State<StaffInboxPage> createState() => _StaffInboxPageState();
+}
+
+class _StaffInboxPageState extends State<StaffInboxPage> {
+  StreamSubscription<AuthState>? _authSubscription;
+
+  bool _isRedirecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _verifyAccess();
+
+    _authSubscription = StaffAuthService.authStateChanges.listen((_) {
+      _verifyAccess();
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _verifyAccess() async {
+    final valid = await StaffAuthService.hasValidStaffSession();
+
+    if (!mounted || valid || _isRedirecting) return;
+
+    // إذا كانت صفحة التفاصيل مفتوحة، تتولى هي إعادة التوجيه.
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+
+    await _redirectToAuthGate();
+  }
+
+  Future<void> _redirectToAuthGate() async {
+    if (!mounted || _isRedirecting) return;
+
+    _isRedirecting = true;
+
+    await Navigator.of(context).pushAndRemoveUntil<void>(
+      MaterialPageRoute<void>(builder: (_) => const StaffAuthGate()),
+      (route) => false,
+    );
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await StaffAuthService.signOut();
+
+      if (!mounted) return;
+
+      await _redirectToAuthGate();
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('تعذر تسجيل الخروج حاليًا. يرجى المحاولة مرة أخرى'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -54,6 +128,14 @@ class StaffInboxPage extends StatelessWidget {
             'البلاغات الواردة',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
+          actions: [
+            IconButton(
+              tooltip: 'تسجيل الخروج',
+              onPressed: _signOut,
+              icon: const Icon(Icons.logout),
+            ),
+            const SizedBox(width: 8),
+          ],
         ),
         body: Center(
           child: ConstrainedBox(
@@ -95,7 +177,7 @@ class StaffInboxPage extends StatelessWidget {
                     ),
                     const Spacer(),
                     Text(
-                      '${_reports.length} بلاغات',
+                      '${StaffInboxPage._reports.length} بلاغات',
                       style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 13,
@@ -104,13 +186,13 @@ class StaffInboxPage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                ..._reports.map(
+                ...StaffInboxPage._reports.map(
                   (report) => _ReportCard(
                     report: report,
                     onTap: () {
                       Navigator.of(context).push<void>(
                         MaterialPageRoute<void>(
-                          builder: (context) =>
+                          builder: (_) =>
                               _StaffReportDetailsPage(report: report),
                         ),
                       );
@@ -273,12 +355,67 @@ class _InfoItem extends StatelessWidget {
   }
 }
 
-class _StaffReportDetailsPage extends StatelessWidget {
+class _StaffReportDetailsPage extends StatefulWidget {
   const _StaffReportDetailsPage({required this.report});
+
   final _Report report;
 
   @override
+  State<_StaffReportDetailsPage> createState() =>
+      _StaffReportDetailsPageState();
+}
+
+class _StaffReportDetailsPageState extends State<_StaffReportDetailsPage> {
+  StreamSubscription<AuthState>? _authSubscription;
+
+  bool _isAuthorized = true;
+  bool _isRedirecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _checkSession();
+
+    _authSubscription = StaffAuthService.authStateChanges.listen((_) {
+      _checkSession();
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _checkSession() async {
+    final valid = await StaffAuthService.hasValidStaffSession();
+
+    if (!mounted || valid || _isRedirecting) return;
+
+    setState(() => _isAuthorized = false);
+
+    _isRedirecting = true;
+
+    await Navigator.of(context).pushAndRemoveUntil<void>(
+      MaterialPageRoute<void>(builder: (_) => const StaffAuthGate()),
+      (route) => false,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (!_isAuthorized) {
+      return const Scaffold(
+        backgroundColor: AppColors.backgroundSoft,
+        body: Center(
+          child: CircularProgressIndicator(color: AppColors.primaryDark),
+        ),
+      );
+    }
+
+    final report = widget.report;
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(

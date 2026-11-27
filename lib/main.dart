@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'app/theme/app_theme.dart';
+import 'core/supabase/supabase_config.dart';
 import 'features/home/presentation/pages/home_page.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SupabaseConfig.initialize();
   runApp(const MyApp());
 }
 

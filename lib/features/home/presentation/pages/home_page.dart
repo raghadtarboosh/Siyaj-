@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../features/staff/presentation/pages/staff_login_page.dart';
-import '../../../../features/staff/presentation/pages/staff_inbox_page.dart';
+import '../../../../features/staff/presentation/widgets/staff_auth_gate.dart';
 import '../../../../features/reports/presentation/pages/tracking_page.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_radii.dart';
@@ -59,19 +58,7 @@ class _HomePageState extends State<HomePage> {
 
   void _openStaffLoginPage() {
     Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (context) => StaffLoginPage(
-          onLogin: (email, password) async {
-            // Prototype navigation only.
-            // Replace with Supabase authentication before production.
-            Navigator.of(context).pushReplacement<void, void>(
-              MaterialPageRoute<void>(
-                builder: (context) => const StaffInboxPage(),
-              ),
-            );
-          },
-        ),
-      ),
+      MaterialPageRoute<void>(builder: (context) => const StaffAuthGate()),
     );
   }
 

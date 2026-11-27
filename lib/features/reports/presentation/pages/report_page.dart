@@ -841,29 +841,32 @@ class _ReportPageState extends State<ReportPage> {
   }
 
   Widget _buildPrivacySection() {
-    return Container(
+    return Material(
       key: _privacySectionKey,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.backgroundSoft,
+      color: AppColors.backgroundSoft,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
+        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.15)),
       ),
-      child: CheckboxListTile(
-        value: _privacyAccepted,
-        onChanged: (value) {
-          setState(() => _privacyAccepted = value ?? false);
-        },
-        controlAffinity: ListTileControlAffinity.leading,
-        contentPadding: EdgeInsets.zero,
-        activeColor: AppColors.primaryDark,
-        title: const Text(
-          'أقر بأن المعلومات التي قدمتها صحيحة حسب علمي، '
-          'وأوافق على استخدامها لمراجعة البلاغ والتواصل بشأنه.',
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.7,
-            color: AppColors.textPrimary,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: CheckboxListTile(
+          value: _privacyAccepted,
+          onChanged: (value) {
+            setState(() => _privacyAccepted = value ?? false);
+          },
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+          activeColor: AppColors.primaryDark,
+          title: const Text(
+            'أقر بأن المعلومات التي قدمتها صحيحة حسب علمي، '
+            'وأوافق على استخدامها لمراجعة البلاغ والتواصل بشأنه.',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.7,
+              color: AppColors.textPrimary,
+            ),
           ),
         ),
       ),
