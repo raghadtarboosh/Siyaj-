@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../../features/reports/presentation/pages/tracking_page.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_radii.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_title.dart';
+import '../../../../features/reports/presentation/pages/report_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -41,12 +43,15 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void _showComingSoonMessage() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('سيتم إضافة نموذج تقديم البلاغ في المرحلة التالية.'),
-        behavior: SnackBarBehavior.floating,
-      ),
+  void _openReportPage() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (context) => const ReportPage()),
+    );
+  }
+
+  void _openTrackingPage() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (context) => const TrackingPage()),
     );
   }
 
@@ -137,9 +142,18 @@ class _HomePageState extends State<HomePage> {
                 ],
                 AppButton(
                   label: 'تقديم بلاغ',
-                  onPressed: _showComingSoonMessage,
+                  onPressed: _openReportPage,
                   isExpanded: false,
                 ),
+                if (isWide) ...[
+                  const SizedBox(width: 10),
+                  AppButton(
+                    label: 'متابعة بلاغ',
+                    style: AppButtonStyle.secondary,
+                    onPressed: _openTrackingPage,
+                    isExpanded: false,
+                  ),
+                ],
               ],
             ),
           ),
@@ -234,12 +248,18 @@ class _HomePageState extends State<HomePage> {
             AppButton(
               label: 'ابدأ بتقديم بلاغ',
               icon: Icons.edit_document,
-              onPressed: _showComingSoonMessage,
+              onPressed: _openReportPage,
             ),
             AppButton(
               label: 'تعرّف على المنصة',
               style: AppButtonStyle.secondary,
               onPressed: () => _scrollTo(_howItWorksKey),
+            ),
+            AppButton(
+              label: 'متابعة بلاغ',
+              style: AppButtonStyle.secondary,
+              icon: Icons.search,
+              onPressed: _openTrackingPage,
             ),
           ],
         ),
