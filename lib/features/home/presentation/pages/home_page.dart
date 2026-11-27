@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../features/staff/presentation/pages/staff_login_page.dart';
+import '../../../../features/staff/presentation/pages/staff_inbox_page.dart';
 import '../../../../features/reports/presentation/pages/tracking_page.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_radii.dart';
@@ -52,6 +54,24 @@ class _HomePageState extends State<HomePage> {
   void _openTrackingPage() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (context) => const TrackingPage()),
+    );
+  }
+
+  void _openStaffLoginPage() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => StaffLoginPage(
+          onLogin: (email, password) async {
+            // Prototype navigation only.
+            // Replace with Supabase authentication before production.
+            Navigator.of(context).pushReplacement<void, void>(
+              MaterialPageRoute<void>(
+                builder: (context) => const StaffInboxPage(),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -509,9 +529,9 @@ class _HomePageState extends State<HomePage> {
               horizontal: horizontalPadding,
               vertical: 28,
             ),
-            child: const Column(
+            child: Column(
               children: [
-                Text(
+                const Text(
                   'سِياج | SIYAJ',
                   style: TextStyle(
                     color: AppColors.white,
@@ -519,16 +539,26 @@ class _HomePageState extends State<HomePage> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                SizedBox(height: 10),
-                Text(
+                const SizedBox(height: 10),
+                const Text(
                   'منصة مساعدة للإبلاغ عن الابتزاز الإلكتروني',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white70, fontSize: 13),
                 ),
-                SizedBox(height: 16),
-                Divider(color: Colors.white24),
-                SizedBox(height: 12),
-                Text(
+                const SizedBox(height: 14),
+                TextButton.icon(
+                  onPressed: _openStaffLoginPage,
+                  icon: const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    size: 18,
+                  ),
+                  label: const Text('دخول الموظفين'),
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                ),
+                const SizedBox(height: 8),
+                const Divider(color: Colors.white24),
+                const SizedBox(height: 12),
+                const Text(
                   '© 2026 SIYAJ',
                   style: TextStyle(color: Colors.white60, fontSize: 12),
                 ),
