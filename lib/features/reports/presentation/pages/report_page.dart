@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import 'success_page.dart';
@@ -16,7 +17,6 @@ class ReportPage extends StatefulWidget {
 class _ReportPageState extends State<ReportPage> {
   final _formKey = GlobalKey<FormState>();
 
-  // مفاتيح للوصول إلى أول حقل يحتاج إلى تصحيح.
   final _nameFieldKey = GlobalKey();
   final _contactFieldKey = GlobalKey();
   final _dateFieldKey = GlobalKey();
@@ -26,6 +26,9 @@ class _ReportPageState extends State<ReportPage> {
   final _privacySectionKey = GlobalKey();
 
   bool _showValidationSummary = false;
+  bool _isSubmitting = false;
+  bool _hasSubmittedSuccessfully = false;
+  bool _isPickingFiles = false;
 
   final _nameController = TextEditingController();
   final _contactController = TextEditingController();
@@ -40,14 +43,28 @@ class _ReportPageState extends State<ReportPage> {
   DateTime? _incidentDate;
 
   final List<PlatformFile> _evidenceFiles = [];
-
-  // نخزن أحجام الملفات في قائمة متزامنة مع قائمة الملفات.
   final List<int> _evidenceFileSizes = [];
 
-  bool _isPickingFiles = false;
   bool _privacyAccepted = false;
 
-  static const int _maxFileSize = 20 * 1024 * 1024;
+  static const int _maxFileSize = 10 * 1024 * 1024;
+  static const int _maxTotalSize = 20 * 1024 * 1024;
+  static const int _maxFiles = 5;
+
+  static const List<String> _allowedEvidenceExtensions = [
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'mp4',
+    'mov',
+    'mp3',
+    'wav',
+    'm4a',
+    'pdf',
+    'doc',
+    'docx',
+  ];
 
   static const List<String> _platforms = [
     'واتساب',
@@ -61,6 +78,9 @@ class _ReportPageState extends State<ReportPage> {
     'موقع إلكتروني',
     'أخرى',
   ];
+
+  int get _totalEvidenceSize =>
+      _evidenceFileSizes.fold<int>(0, (total, size) => total + size);
 
   @override
   void dispose() {
@@ -78,6 +98,10 @@ class _ReportPageState extends State<ReportPage> {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
     return '$day/$month/${date.year}';
+  }
+
+  String _formatFileSize(int bytes) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
   }
 
   Future<void> _selectIncidentDate() async {
@@ -107,89 +131,142 @@ class _ReportPageState extends State<ReportPage> {
     }
   }
 
-  // اختيار الأدلة الرقمية - متوافق مع file_picker 12 و13.
   Future<void> _pickEvidence() async {
-    if (_isPickingFiles) return;
+    if (_isPickingFiles || _hasSubmittedSuccessfully) return;
+
+    final remainingSlots = _maxFiles - _evidenceFiles.length;
+
+    if (remainingSlots <= 0) {
+      _showMessage('وصلت إلى الحد الأقصى المسموح به وهو 5 ملفات.');
+      return;
+    }
 
     setState(() => _isPickingFiles = true);
 
     try {
+      // في إصدار FilePicker المستخدم هنا، النتيجة قائمة مباشرة.
+      // الاختيار المتعدد هو السلوك الافتراضي.
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: [
-          'jpg',
-          'jpeg',
-          'png',
-          'webp',
-          'pdf',
-          'mp4',
-          'mp3',
-          'txt',
-        ],
+        allowedExtensions: _allowedEvidenceExtensions,
       );
 
-      if (!mounted) return;
+      if (!mounted || result.isEmpty) return;
 
-      if (result.isNotEmpty) {
-        final newFiles = <PlatformFile>[];
-        final newFileSizes = <int>[];
+      final newFiles = <PlatformFile>[];
+      final newFileSizes = <int>[];
 
-        var oversizedCount = 0;
-        var unreadableCount = 0;
+      var oversizedCount = 0;
+      var unsupportedCount = 0;
+      var unreadableCount = 0;
+      var duplicateCount = 0;
+      var countLimitReached = 0;
+      var totalLimitReached = 0;
 
-        for (final file in result) {
-          // قراءة الحجم بالطريقة الجديدة.
-          final int? fileSize = file.lengthSync() ?? await file.length();
+      for (final file in result) {
+        final extension = (file.extension ?? '').toLowerCase();
 
-          if (!mounted) return;
-
-          // لا نقبل ملفًا تعذّر التحقق من حجمه.
-          if (fileSize == null) {
-            unreadableCount++;
-            continue;
-          }
-
-          if (fileSize > _maxFileSize) {
-            oversizedCount++;
-            continue;
-          }
-
-          final alreadyAdded = _evidenceFiles.asMap().entries.any(
-            (entry) =>
-                entry.value.name == file.name &&
-                _evidenceFileSizes[entry.key] == fileSize,
-          );
-
-          if (!alreadyAdded) {
-            newFiles.add(file);
-            newFileSizes.add(fileSize);
-          }
+        if (!_allowedEvidenceExtensions.contains(extension)) {
+          unsupportedCount++;
+          continue;
         }
+
+        final fileSize = await file.length();
 
         if (!mounted) return;
 
-        setState(() {
-          _evidenceFiles.addAll(newFiles);
-          _evidenceFileSizes.addAll(newFileSizes);
-        });
-
-        if (oversizedCount > 0) {
-          _showMessage('تم تجاهل $oversizedCount ملف يتجاوز 20 ميجابايت.');
+        if (fileSize == null || fileSize <= 0) {
+          unreadableCount++;
+          continue;
         }
 
-        if (unreadableCount > 0) {
-          _showMessage(
-            'تعذر قراءة حجم $unreadableCount ملف، لذلك لم تتم إضافته.',
-          );
+        if (fileSize > _maxFileSize) {
+          oversizedCount++;
+          continue;
         }
 
-        if (newFiles.isNotEmpty &&
-            oversizedCount == 0 &&
-            unreadableCount == 0) {
-          _showMessage('تم اختيار ${newFiles.length} ملف بنجاح.');
+        final alreadyAdded = _evidenceFiles.asMap().entries.any(
+          (entry) =>
+              entry.value.name.toLowerCase() == file.name.toLowerCase() &&
+              _evidenceFileSizes[entry.key] == fileSize,
+        );
+
+        final duplicateInSelection = newFiles.asMap().entries.any(
+          (entry) =>
+              entry.value.name.toLowerCase() == file.name.toLowerCase() &&
+              newFileSizes[entry.key] == fileSize,
+        );
+
+        if (alreadyAdded || duplicateInSelection) {
+          duplicateCount++;
+          continue;
         }
+
+        if (_evidenceFiles.length + newFiles.length >= _maxFiles) {
+          countLimitReached++;
+          continue;
+        }
+
+        final currentTotal =
+            _totalEvidenceSize +
+            newFileSizes.fold<int>(0, (total, size) => total + size);
+
+        if (currentTotal + fileSize > _maxTotalSize) {
+          totalLimitReached++;
+          continue;
+        }
+
+        newFiles.add(file);
+        newFileSizes.add(fileSize);
       }
-    } catch (_) {
+
+      if (!mounted) return;
+
+      setState(() {
+        _evidenceFiles.addAll(newFiles);
+        _evidenceFileSizes.addAll(newFileSizes);
+      });
+
+      if (newFiles.isNotEmpty) {
+        _showMessage('تم اختيار ${newFiles.length} ملف بنجاح.');
+      }
+
+      if (oversizedCount > 0) {
+        _showMessage('تم تجاهل $oversizedCount ملف يتجاوز 10 ميجابايت.');
+      }
+
+      if (unsupportedCount > 0) {
+        _showMessage('تم تجاهل $unsupportedCount ملف بصيغة غير مدعومة.');
+      }
+
+      if (unreadableCount > 0) {
+        _showMessage('تم تجاهل $unreadableCount ملف فارغ أو غير صالح.');
+      }
+
+      if (duplicateCount > 0) {
+        _showMessage('تم تجاهل $duplicateCount ملف مكرر.');
+      }
+
+      if (countLimitReached > 0) {
+        _showMessage('تم تجاهل $countLimitReached ملف لتجاوز حد 5 ملفات.');
+      }
+
+      if (totalLimitReached > 0) {
+        _showMessage(
+          'تم تجاهل $totalLimitReached ملف لتجاوز الحد الإجمالي 20 ميجابايت.',
+        );
+      }
+
+      if (newFiles.isEmpty &&
+          oversizedCount == 0 &&
+          unsupportedCount == 0 &&
+          unreadableCount == 0 &&
+          duplicateCount == 0 &&
+          countLimitReached == 0 &&
+          totalLimitReached == 0) {
+        _showMessage('لم تتم إضافة ملفات جديدة.');
+      }
+    } catch (error) {
       if (mounted) {
         _showMessage('تعذر اختيار الملفات. يرجى المحاولة مرة أخرى.');
       }
@@ -201,6 +278,8 @@ class _ReportPageState extends State<ReportPage> {
   }
 
   void _removeEvidence(int index) {
+    if (_hasSubmittedSuccessfully) return;
+
     setState(() {
       _evidenceFiles.removeAt(index);
       _evidenceFileSizes.removeAt(index);
@@ -307,7 +386,9 @@ class _ReportPageState extends State<ReportPage> {
     return null;
   }
 
-  void _validateReport() {
+  Future<void> _validateReport() async {
+    if (_isSubmitting || _hasSubmittedSuccessfully) return;
+
     final isFormValid = _formKey.currentState?.validate() ?? false;
     final isPrivacyAccepted = _privacyAccepted;
 
@@ -315,25 +396,119 @@ class _ReportPageState extends State<ReportPage> {
       setState(() => _showValidationSummary = true);
 
       final firstInvalidField = _findFirstInvalidFieldKey();
+
       if (firstInvalidField != null) {
         _scrollToField(firstInvalidField);
+      }
+
+      if (!isPrivacyAccepted) {
+        _showMessage('يرجى الموافقة على إقرار صحة المعلومات قبل المتابعة.');
       }
 
       return;
     }
 
     setState(() => _showValidationSummary = false);
+    await _submitReport();
+  }
 
-    // إنشاء الرقم المرجعي الذي يُعرض بعد إكمال نموذج البلاغ.
-    final referenceNumber =
-        'SIY-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
+  Future<void> _submitReport() async {
+    if (_isSubmitting || _hasSubmittedSuccessfully) return;
 
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (context) =>
-            ReportSuccessPage(referenceNumber: referenceNumber),
-      ),
-    );
+    setState(() => _isSubmitting = true);
+
+    var submissionSucceeded = false;
+
+    final payload = <String, dynamic>{
+      'victim_name': _nameController.text.trim(),
+      'contact_method': _contactMethod == ContactMethod.email
+          ? 'email'
+          : 'phone',
+      'contact_value': _contactController.text.trim(),
+      'incident_date': _incidentDate?.toIso8601String().split('T').first,
+      'platform': _platform,
+      'incident_description': _descriptionController.text.trim(),
+      'threat_content': _threatController.text.trim(),
+      'suspect_name': _suspectNameController.text.trim().isEmpty
+          ? null
+          : _suspectNameController.text.trim(),
+      'suspect_account': _suspectAccountController.text.trim().isEmpty
+          ? null
+          : _suspectAccountController.text.trim(),
+      'suspect_phone': _suspectPhoneController.text.trim().isEmpty
+          ? null
+          : _suspectPhoneController.text.trim(),
+    };
+
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'submit-report',
+        body: payload,
+      );
+
+      if (!mounted) return;
+
+      final responseData = response.data;
+
+      if (response.status < 200 ||
+          response.status >= 300 ||
+          responseData is! Map ||
+          responseData['success'] != true) {
+        _showMessage('تعذر تأكيد حفظ البلاغ. يرجى المحاولة مرة أخرى.');
+        return;
+      }
+
+      final referenceNumber =
+          responseData['reference_number']?.toString().trim() ?? '';
+
+      final reportId = responseData['report_id']?.toString().trim() ?? '';
+
+      final uploadToken = responseData['upload_token']?.toString().trim() ?? '';
+
+      if (referenceNumber.isEmpty) {
+        submissionSucceeded = true;
+        setState(() => _hasSubmittedSuccessfully = true);
+
+        _showMessage(
+          'تم حفظ البلاغ، لكن تعذر استلام الرقم المرجعي. '
+          'يرجى التواصل مع الجهة المختصة وعدم إعادة إرسال البلاغ.',
+        );
+        return;
+      }
+
+      submissionSucceeded = true;
+      setState(() => _hasSubmittedSuccessfully = true);
+
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (context) => ReportSuccessPage(
+            referenceNumber: referenceNumber,
+            reportId: reportId,
+            uploadToken: uploadToken,
+            evidenceFiles: List<PlatformFile>.unmodifiable(_evidenceFiles),
+            evidenceFileSizes: List<int>.unmodifiable(_evidenceFileSizes),
+          ),
+        ),
+      );
+    } on FunctionException catch (error) {
+      if (!mounted) return;
+
+      _showMessage(
+        'تعذر تأكيد إرسال البلاغ (HTTP ${error.status}). '
+        'تحققي من نتيجة الإرسال قبل إعادة المحاولة إذا لم تتأكدي من حفظ البلاغ.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      _showMessage(
+        'تعذر الاتصال بخدمة إرسال البلاغ. '
+        'تحققي من نتيجة الإرسال قبل إعادة المحاولة إذا لم تتأكدي من حفظ البلاغ.',
+      );
+    } finally {
+      if (mounted && !submissionSucceeded) {
+        setState(() => _isSubmitting = false);
+      }
+    }
   }
 
   InputDecoration _inputDecoration({
@@ -518,14 +693,16 @@ class _ReportPageState extends State<ReportPage> {
                 child: Text('رقم الهاتف'),
               ),
             ],
-            onChanged: (value) {
-              if (value != null) {
-                setState(() {
-                  _contactMethod = value;
-                  _contactController.clear();
-                });
-              }
-            },
+            onChanged: _hasSubmittedSuccessfully
+                ? null
+                : (value) {
+                    if (value != null) {
+                      setState(() {
+                        _contactMethod = value;
+                        _contactController.clear();
+                      });
+                    }
+                  },
           ),
           const SizedBox(height: 18),
           _textField(
@@ -576,7 +753,6 @@ class _ReportPageState extends State<ReportPage> {
               if (_incidentDate == null) {
                 return 'تاريخ الواقعة مطلوب';
               }
-
               return null;
             },
             builder: (field) {
@@ -584,10 +760,12 @@ class _ReportPageState extends State<ReportPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   InkWell(
-                    onTap: () async {
-                      await _selectIncidentDate();
-                      field.didChange(_incidentDate);
-                    },
+                    onTap: _hasSubmittedSuccessfully
+                        ? null
+                        : () async {
+                            await _selectIncidentDate();
+                            field.didChange(_incidentDate);
+                          },
                     borderRadius: BorderRadius.circular(13),
                     child: InputDecorator(
                       decoration: _inputDecoration(
@@ -622,14 +800,15 @@ class _ReportPageState extends State<ReportPage> {
             items: _platforms.map((platform) {
               return DropdownMenuItem(value: platform, child: Text(platform));
             }).toList(),
-            onChanged: (value) {
-              setState(() => _platform = value);
-            },
+            onChanged: _hasSubmittedSuccessfully
+                ? null
+                : (value) {
+                    setState(() => _platform = value);
+                  },
             validator: (value) {
               if (value == null || value.isEmpty) {
                 return 'يرجى اختيار المنصة';
               }
-
               return null;
             },
           ),
@@ -711,7 +890,9 @@ class _ReportPageState extends State<ReportPage> {
           ),
           const SizedBox(height: 20),
           InkWell(
-            onTap: _isPickingFiles ? null : _pickEvidence,
+            onTap: _isPickingFiles || _hasSubmittedSuccessfully
+                ? null
+                : _pickEvidence,
             borderRadius: BorderRadius.circular(15),
             child: Container(
               width: double.infinity,
@@ -753,16 +934,20 @@ class _ReportPageState extends State<ReportPage> {
                   ),
                   const SizedBox(height: 7),
                   const Text(
-                    'صور، PDF، فيديو، صوت أو ملفات نصية',
+                    'صور JPG وPNG وWEBP، فيديو MP4 وMOV، '
+                    'صوت MP3 وWAV وM4A، ومستندات PDF وDOC وDOCX',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
+                      height: 1.6,
                       color: AppColors.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 7),
                   const Text(
-                    'الحد الأقصى 20 ميجابايت لكل ملف',
+                    'حتى 5 ملفات | 10 ميجابايت لكل ملف | '
+                    '20 ميجابايت إجماليًا',
+                    textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 11, color: AppColors.textMuted),
                   ),
                 ],
@@ -772,10 +957,19 @@ class _ReportPageState extends State<ReportPage> {
           if (_evidenceFiles.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text(
-              'الملفات المختارة (${_evidenceFiles.length})',
+              'الملفات المختارة (${_evidenceFiles.length}/$_maxFiles)',
               style: const TextStyle(
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'الحجم الإجمالي: ${_formatFileSize(_totalEvidenceSize)} / '
+              '20.00 MB',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
               ),
             ),
             const SizedBox(height: 10),
@@ -813,7 +1007,7 @@ class _ReportPageState extends State<ReportPage> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '${(fileSize / (1024 * 1024)).toStringAsFixed(2)} MB',
+                            _formatFileSize(fileSize),
                             style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
@@ -824,7 +1018,9 @@ class _ReportPageState extends State<ReportPage> {
                     ),
                     IconButton(
                       tooltip: 'إزالة الملف',
-                      onPressed: () => _removeEvidence(index),
+                      onPressed: _hasSubmittedSuccessfully
+                          ? null
+                          : () => _removeEvidence(index),
                       icon: const Icon(
                         Icons.delete_outline,
                         color: AppColors.error,
@@ -853,9 +1049,11 @@ class _ReportPageState extends State<ReportPage> {
         padding: const EdgeInsets.all(16),
         child: CheckboxListTile(
           value: _privacyAccepted,
-          onChanged: (value) {
-            setState(() => _privacyAccepted = value ?? false);
-          },
+          onChanged: _hasSubmittedSuccessfully
+              ? null
+              : (value) {
+                  setState(() => _privacyAccepted = value ?? false);
+                },
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
           activeColor: AppColors.primaryDark,
@@ -924,17 +1122,27 @@ class _ReportPageState extends State<ReportPage> {
                                 'يرجى إدخال البيانات المتاحة، وتجنب '
                                 'مشاركة معلومات غير ضرورية.',
                                 style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  height: 1.8,
                                   fontSize: 13,
+                                  height: 1.7,
+                                  color: AppColors.textPrimary,
                                 ),
                               ),
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(height: 22),
+                      _buildContactSection(),
+                      const SizedBox(height: 20),
+                      _buildIncidentSection(),
+                      const SizedBox(height: 20),
+                      _buildSuspectSection(),
+                      const SizedBox(height: 20),
+                      _buildEvidenceSection(),
+                      const SizedBox(height: 20),
+                      _buildPrivacySection(),
                       if (_showValidationSummary) ...[
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -944,77 +1152,48 @@ class _ReportPageState extends State<ReportPage> {
                               color: AppColors.error.withValues(alpha: 0.35),
                             ),
                           ),
-                          child: const Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                Icons.info_outline,
-                                color: AppColors.error,
-                                size: 21,
-                              ),
-                              SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'يرجى مراجعة الحقول المحددة وإكمال البيانات المطلوبة.',
-                                  style: TextStyle(
-                                    color: AppColors.textPrimary,
-                                    height: 1.6,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          child: const Text(
+                            'يرجى مراجعة الحقول المطلوبة والموافقة '
+                            'على الإقرار قبل إرسال البلاغ.',
+                            style: TextStyle(
+                              color: AppColors.error,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
-                      const SizedBox(height: 28),
-                      const Text(
-                        'نموذج الإبلاغ عن الابتزاز الإلكتروني',
-                        style: TextStyle(
-                          fontSize: 23,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'يرجى تعبئة الحقول المطلوبة بعناية.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
                       const SizedBox(height: 24),
-                      _buildContactSection(),
-                      const SizedBox(height: 18),
-                      _buildIncidentSection(),
-                      const SizedBox(height: 18),
-                      _buildSuspectSection(),
-                      const SizedBox(height: 18),
-                      _buildEvidenceSection(),
-                      const SizedBox(height: 20),
-                      _buildPrivacySection(),
-                      const SizedBox(height: 22),
                       SizedBox(
-                        height: 54,
-                        child: ElevatedButton.icon(
-                          onPressed: _validateReport,
-                          icon: const Icon(Icons.send_rounded),
-                          label: const Text(
-                            'إرسال البلاغ',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                        height: 52,
+                        child: ElevatedButton(
+                          onPressed:
+                              (_isSubmitting || _hasSubmittedSuccessfully)
+                              ? null
+                              : _validateReport,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primaryDark,
                             foregroundColor: Colors.white,
-                            elevation: 0,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
+                          child: _isSubmitting
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.4,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text(
+                                  'إرسال البلاغ',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                         ),
                       ),
                     ],
