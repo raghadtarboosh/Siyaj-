@@ -9,6 +9,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_section_title.dart';
 import '../../../../features/reports/presentation/pages/report_page.dart';
+import '../../../../features/chatbot/presentation/pages/chatbot_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -55,6 +56,13 @@ class _HomePageState extends State<HomePage> {
       MaterialPageRoute<void>(builder: (context) => const TrackingPage()),
     );
   }
+ void _openChatbotPage() {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (context) => const ChatbotPage(),
+    ),
+  );
+}
 
   void _openStaffLoginPage() {
     Navigator.of(context).push<void>(
@@ -204,6 +212,7 @@ class _HomePageState extends State<HomePage> {
                       _buildHeroText(),
                       const SizedBox(height: 36),
                       const _HeroVisual(),
+
                     ],
                   ),
           ),
@@ -267,6 +276,12 @@ class _HomePageState extends State<HomePage> {
               style: AppButtonStyle.secondary,
               icon: Icons.search,
               onPressed: _openTrackingPage,
+            ),
+               AppButton(
+               label: 'المساعد الذكي',
+               style: AppButtonStyle.secondary,
+               icon: Icons.smart_toy_outlined,
+               onPressed: _openChatbotPage,
             ),
           ],
         ),

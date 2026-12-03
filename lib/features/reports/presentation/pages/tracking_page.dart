@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../app/theme/app_colors.dart';
 
@@ -14,7 +15,11 @@ class TrackingPage extends StatefulWidget {
 class _TrackingPageState extends State<TrackingPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _referenceController;
+
+  bool _isLoading = false;
   bool _showResult = false;
+  String? _errorMessage;
+  String? _reportStatus;
 
   @override
   void initState() {
@@ -30,28 +35,172 @@ class _TrackingPageState extends State<TrackingPage> {
     super.dispose();
   }
 
-  void _checkReference() {
+  Future<void> _checkReference() async {
     if (!(_formKey.currentState?.validate() ?? false)) {
-      setState(() => _showResult = false);
+      setState(() {
+        _showResult = false;
+        _errorMessage = null;
+        _reportStatus = null;
+      });
       return;
     }
 
-    setState(() => _showResult = true);
+    final reference = _referenceController.text.trim().toUpperCase();
+
+    setState(() {
+      _isLoading = true;
+      _showResult = false;
+      _errorMessage = null;
+      _reportStatus = null;
+    });
+
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'track-report',
+        body: {'reference_number': reference},
+      );
+
+      if (!mounted) return;
+
+      final responseData = response.data;
+
+      if (response.status >= 200 &&
+          response.status < 300 &&
+          responseData is Map &&
+          responseData['success'] == true) {
+        final status = responseData['status']?.toString();
+
+        if (status == null || status.isEmpty) {
+          setState(() {
+            _errorMessage = 'لم تصل حالة البلاغ بصورة صحيحة.';
+          });
+          return;
+        }
+
+        setState(() {
+          _reportStatus = status;
+          _showResult = true;
+        });
+      } else {
+        final serverMessage = responseData is Map
+            ? responseData['error']?.toString()
+            : null;
+
+        setState(() {
+          _errorMessage =
+              serverMessage ?? 'تعذر العثور على البلاغ بهذا الرقم المرجعي.';
+        });
+      }
+    } on FunctionException catch (error) {
+      if (!mounted) return;
+
+      final details = error.details;
+      final serverMessage = details is Map
+          ? details['error']?.toString()
+          : null;
+
+      setState(() {
+        _errorMessage =
+            serverMessage ?? 'تعذر التحقق من البلاغ. يرجى المحاولة لاحقًا.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _errorMessage =
+            'حدث خطأ أثناء متابعة البلاغ. تحقق من اتصالك وحاول مرة أخرى.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  String _statusLabel(String? status) {
+    switch (status) {
+      case 'new':
+        return 'جديد';
+      case 'under_review':
+        return 'قيد المراجعة';
+      case 'resolved':
+        return 'تم الحل';
+      case 'closed':
+        return 'مغلق';
+      default:
+        return 'حالة غير معروفة';
+    }
+  }
+
+  IconData _statusIcon(String? status) {
+    switch (status) {
+      case 'new':
+        return Icons.fiber_new_rounded;
+      case 'under_review':
+        return Icons.hourglass_top_rounded;
+      case 'resolved':
+        return Icons.check_circle_outline_rounded;
+      case 'closed':
+        return Icons.lock_outline_rounded;
+      default:
+        return Icons.info_outline_rounded;
+    }
+  }
+
+  Color _statusColor(String? status) {
+    switch (status) {
+      case 'resolved':
+        return Colors.green.shade700;
+      case 'closed':
+        return AppColors.textSecondary;
+      case 'new':
+        return Colors.orange.shade800;
+      case 'under_review':
+        return AppColors.primaryDark;
+      default:
+        return AppColors.textSecondary;
+    }
   }
 
   String? _validateReference(String? value) {
     final reference = value?.trim() ?? '';
+
     if (reference.isEmpty) {
       return 'يرجى إدخال الرقم المرجعي';
     }
-    if (!RegExp(r'^SIY-\d{5,}$', caseSensitive: false).hasMatch(reference)) {
-      return 'صيغة الرقم غير صحيحة. مثال: SIY-12345678';
+
+    // Supports new random references and previously issued references.
+    final isNewFormat = RegExp(
+      r'^SYJ-[A-F0-9]{32}$',
+      caseSensitive: false,
+    ).hasMatch(reference);
+
+    final isLegacyFormat = RegExp(
+      r'^SYJ-\d{4}-\d{4}$',
+      caseSensitive: false,
+    ).hasMatch(reference);
+
+    if (!isNewFormat && !isLegacyFormat) {
+      return 'صيغة الرقم غير صحيحة. تحقق من الرقم الذي استلمته.';
     }
+
     return null;
+  }
+
+  void _clearResult() {
+    if (_showResult || _errorMessage != null) {
+      setState(() {
+        _showResult = false;
+        _errorMessage = null;
+        _reportStatus = null;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final statusColor = _statusColor(_reportStatus);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -103,7 +252,7 @@ class _TrackingPageState extends State<TrackingPage> {
                           ),
                           SizedBox(height: 8),
                           Text(
-                            'أدخل الرقم المرجعي للاطلاع على آخر حالة للبلاغ.',
+                            'أدخل الرقم المرجعي الذي حصلت عليه بعد تقديم البلاغ للاطلاع على آخر حالة له.',
                             style: TextStyle(
                               color: AppColors.textSecondary,
                               height: 1.8,
@@ -124,9 +273,11 @@ class _TrackingPageState extends State<TrackingPage> {
                             textDirection: TextDirection.ltr,
                             textAlign: TextAlign.center,
                             textCapitalization: TextCapitalization.characters,
+                            autocorrect: false,
+                            enableSuggestions: false,
                             decoration: InputDecoration(
                               labelText: 'الرقم المرجعي',
-                              hintText: 'SIY-12345678',
+                              hintText: 'SYJ-XXXXXXXX...',
                               prefixIcon: const Icon(Icons.tag_rounded),
                               filled: true,
                               fillColor: Colors.white,
@@ -143,25 +294,34 @@ class _TrackingPageState extends State<TrackingPage> {
                               ),
                             ),
                             validator: _validateReference,
-                            onChanged: (_) {
-                              if (_showResult) {
-                                setState(() => _showResult = false);
-                              }
-                            },
+                            onChanged: (_) => _clearResult(),
                           ),
                           const SizedBox(height: 16),
                           SizedBox(
                             height: 52,
                             child: ElevatedButton.icon(
-                              onPressed: _checkReference,
-                              icon: const Icon(Icons.search_rounded),
-                              label: const Text(
-                                'متابعة البلاغ',
-                                style: TextStyle(fontWeight: FontWeight.w700),
+                              onPressed: _isLoading ? null : _checkReference,
+                              icon: _isLoading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.search_rounded),
+                              label: Text(
+                                _isLoading ? 'جارٍ التحقق...' : 'متابعة البلاغ',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primaryDark,
                                 foregroundColor: Colors.white,
+                                disabledBackgroundColor: AppColors.primaryDark
+                                    .withValues(alpha: 0.6),
                                 elevation: 0,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(13),
@@ -172,6 +332,26 @@ class _TrackingPageState extends State<TrackingPage> {
                         ],
                       ),
                     ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.07),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.red.withValues(alpha: 0.2),
+                          ),
+                        ),
+                        child: Text(
+                          _errorMessage!,
+                          style: TextStyle(
+                            color: Colors.red.shade800,
+                            height: 1.6,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (_showResult) ...[
                       const SizedBox(height: 24),
                       Container(
@@ -240,18 +420,27 @@ class _TrackingPageState extends State<TrackingPage> {
                                   vertical: 8,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.primaryDark.withValues(
-                                    alpha: 0.10,
-                                  ),
+                                  color: statusColor.withValues(alpha: 0.10),
                                   borderRadius: BorderRadius.circular(30),
                                 ),
-                                child: const Text(
-                                  'قيد المراجعة',
-                                  style: TextStyle(
-                                    color: AppColors.primaryDark,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _statusIcon(_reportStatus),
+                                      color: statusColor,
+                                      size: 17,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      _statusLabel(_reportStatus),
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
