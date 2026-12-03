@@ -156,6 +156,86 @@ class _ReportSuccessPageState extends State<ReportSuccessPage> {
     );
   }
 
+  Future<void> _confirmCopyAndReturnHome() async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: const Text('قبل العودة إلى الصفحة الرئيسية'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'هل نسخت رقم البلاغ المرجعي؟ ستحتاج إليه لمتابعة حالة بلاغك لاحقًا.',
+                  style: TextStyle(height: 1.7),
+                ),
+                const SizedBox(height: 14),
+                SelectableText(
+                  widget.referenceNumber,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primaryDark,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    try {
+                      await Clipboard.setData(
+                        ClipboardData(text: widget.referenceNumber),
+                      );
+
+                      if (!mounted || !dialogContext.mounted) return;
+
+                      Navigator.of(context).pop();
+                      _returnHome();
+                    } catch (_) {
+                      if (!mounted) return;
+
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'تعذر نسخ الرقم المرجعي. يرجى المحاولة مرة أخرى.',
+                            ),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryDark,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'نسخ الرقم والعودة إلى الصفحة الرئيسية',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _returnHome() {
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
@@ -523,7 +603,7 @@ class _ReportSuccessPageState extends State<ReportSuccessPage> {
                     SizedBox(
                       height: 48,
                       child: OutlinedButton.icon(
-                        onPressed: _returnHome,
+                        onPressed: _confirmCopyAndReturnHome,
                         icon: const Icon(Icons.home_outlined),
                         label: const Text('العودة إلى الرئيسية'),
                         style: OutlinedButton.styleFrom(

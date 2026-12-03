@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -50,6 +51,9 @@ class _ReportPageState extends State<ReportPage> {
   static const int _maxFileSize = 10 * 1024 * 1024;
   static const int _maxTotalSize = 20 * 1024 * 1024;
   static const int _maxFiles = 5;
+
+  static const String _countryCode = '+967';
+  static const int _phoneLength = 9;
 
   static const List<String> _allowedEvidenceExtensions = [
     'jpg',
@@ -144,8 +148,6 @@ class _ReportPageState extends State<ReportPage> {
     setState(() => _isPickingFiles = true);
 
     try {
-      // في إصدار FilePicker المستخدم هنا، النتيجة قائمة مباشرة.
-      // الاختيار المتعدد هو السلوك الافتراضي.
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: _allowedEvidenceExtensions,
@@ -308,10 +310,10 @@ class _ReportPageState extends State<ReportPage> {
         return 'صيغة البريد الإلكتروني غير صحيحة';
       }
     } else {
-      final phonePattern = RegExp(r'^\+?[0-9\s()-]{7,20}$');
+      final phonePattern = RegExp(r'^[0-9]{9}$');
 
       if (!phonePattern.hasMatch(contact)) {
-        return 'صيغة رقم الهاتف غير صحيحة';
+        return 'يرجى إدخال رقم هاتف مكوّن من 9 أرقام';
       }
     }
 
@@ -419,12 +421,16 @@ class _ReportPageState extends State<ReportPage> {
 
     var submissionSucceeded = false;
 
+    final contactValue = _contactMethod == ContactMethod.phone
+        ? '$_countryCode${_contactController.text.trim()}'
+        : _contactController.text.trim();
+
     final payload = <String, dynamic>{
       'victim_name': _nameController.text.trim(),
       'contact_method': _contactMethod == ContactMethod.email
           ? 'email'
           : 'phone',
-      'contact_value': _contactController.text.trim(),
+      'contact_value': contactValue,
       'incident_date': _incidentDate?.toIso8601String().split('T').first,
       'platform': _platform,
       'incident_description': _descriptionController.text.trim(),
@@ -516,11 +522,14 @@ class _ReportPageState extends State<ReportPage> {
     String? hint,
     IconData? icon,
     String? suffix,
+    String? helperText,
   }) {
     return InputDecoration(
       labelText: label,
       hintText: hint,
       suffixText: suffix,
+      helperText: helperText,
+      helperMaxLines: 4,
       prefixIcon: icon == null ? null : Icon(icon),
       filled: true,
       fillColor: AppColors.backgroundSoft.withValues(alpha: 0.35),
@@ -551,6 +560,7 @@ class _ReportPageState extends State<ReportPage> {
     required String? Function(String?) validator,
     Key? fieldKey,
     IconData? icon,
+    String? helperText,
     int maxLines = 1,
     TextInputType keyboardType = TextInputType.text,
   }) {
@@ -560,8 +570,64 @@ class _ReportPageState extends State<ReportPage> {
       keyboardType: keyboardType,
       maxLines: maxLines,
       textDirection: TextDirection.rtl,
-      decoration: _inputDecoration(label: label, hint: hint, icon: icon),
+      decoration: _inputDecoration(
+        label: label,
+        hint: hint,
+        icon: icon,
+        helperText: helperText,
+      ),
       validator: validator,
+    );
+  }
+
+  Widget _buildPhoneField() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: TextFormField(
+            key: _contactFieldKey,
+            controller: _contactController,
+            keyboardType: TextInputType.number,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+            maxLength: _phoneLength,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(_phoneLength),
+            ],
+            decoration: _inputDecoration(
+              label: 'رقم الهاتف',
+              hint: '7XXXXXXXX',
+              icon: Icons.phone_outlined,
+              helperText: 'أدخل رقم الهاتف المكوّن من 9 أرقام.',
+            ).copyWith(counterText: ''),
+            validator: _validateContact,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          height: 58,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
+            color: AppColors.backgroundSoft.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: AppColors.border),
+          ),
+          alignment: Alignment.center,
+          child: const Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              '+967',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+                fontSize: 15,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -705,23 +771,18 @@ class _ReportPageState extends State<ReportPage> {
                   },
           ),
           const SizedBox(height: 18),
-          _textField(
-            label: _contactMethod == ContactMethod.email
-                ? 'البريد الإلكتروني'
-                : 'رقم الهاتف',
-            controller: _contactController,
-            fieldKey: _contactFieldKey,
-            hint: _contactMethod == ContactMethod.email
-                ? 'example@email.com'
-                : '+967 7XX XXX XXX',
-            icon: _contactMethod == ContactMethod.email
-                ? Icons.email_outlined
-                : Icons.phone_outlined,
-            keyboardType: _contactMethod == ContactMethod.email
-                ? TextInputType.emailAddress
-                : TextInputType.phone,
-            validator: _validateContact,
-          ),
+          if (_contactMethod == ContactMethod.email)
+            _textField(
+              label: 'البريد الإلكتروني',
+              controller: _contactController,
+              fieldKey: _contactFieldKey,
+              hint: 'example@email.com',
+              icon: Icons.email_outlined,
+              keyboardType: TextInputType.emailAddress,
+              validator: _validateContact,
+            )
+          else
+            _buildPhoneField(),
           const SizedBox(height: 10),
           const Text(
             'بيانات التواصل مطلوبة حتى تتمكن الجهة المختصة من التواصل معك.',
@@ -814,20 +875,22 @@ class _ReportPageState extends State<ReportPage> {
           ),
           const SizedBox(height: 18),
           _textField(
-            label: 'وصف الواقعة',
+            label: 'وصف الواقعة (ماذا حدث؟)',
             controller: _descriptionController,
             fieldKey: _descriptionFieldKey,
-            hint: 'تفاصيل الواقعة وكيف بدأ التهديد...',
+            hint: 'تواصل معي شخص عبر إنستغرام، وبدأ يهددني بنشر محادثات وصور خاصة إذا لم أرسل له مبلغًا ماليًا.',
+            helperText: 'اشرح ما حدث بالتفصيل، مثل: كيف بدأ الابتزاز؟ ماذا طلب منك الشخص؟ وكيف تواصل معك؟ اذكر الأحداث بالترتيب قدر الإمكان.',
             icon: Icons.description_outlined,
             maxLines: 5,
             validator: _descriptionValidator,
           ),
           const SizedBox(height: 18),
           _textField(
-            label: 'نص التهديد',
+            label: 'رسالة المبتز',
             controller: _threatController,
             fieldKey: _threatFieldKey,
-            hint: 'نص الرسالة أو التهديد كما ورد...',
+            hint: 'اكتب نص الرسالة أو التهديد كما وصلك...',
+            helperText: 'انسخ نص الرسالة أو التهديد كما وصلك من الشخص دون إعادة صياغته. إذا كان التهديد في رسالة صوتية أو خلال مكالمة، حاول كتابة الكلام كما قاله الشخص، مع ذكر أي طلب مالي أو تهديد أو موعد حدده لك.',
             icon: Icons.chat_bubble_outline,
             maxLines: 5,
             validator: _requiredValidator,
@@ -844,9 +907,8 @@ class _ReportPageState extends State<ReportPage> {
         children: [
           _sectionHeader(
             number: '03',
-            title: 'معلومات المشتبه به',
-            subtitle:
-                'هذه المعلومات اختيارية، ويمكن تركها فارغة عند عدم توفرها.',
+            title: 'معلومات عن الشخص المشتبه به (اختياري)',
+            subtitle: 'إذا كانت لديك معلومات عن الشخص الذي يبتزك، مثل اسمه أو اسم حسابه أو رقم هاتفه، يمكنك إضافتها هنا. إذا لم تكن تعرف هويته، اترك الخانة فارغة.',
           ),
           const SizedBox(height: 22),
           _textField(
